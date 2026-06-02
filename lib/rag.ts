@@ -51,10 +51,11 @@ function parseCitation(value: unknown): Citation | null {
     return null;
   }
 
-  const pageNumber = typeof value.pageNumber === "number" ? value.pageNumber : null;
+  const pageNumber =
+    typeof value.pageNumber === "number" ? value.pageNumber : null;
   return {
     quote: value.quote,
-    pageNumber
+    pageNumber,
   };
 }
 
@@ -71,16 +72,22 @@ function parseRagAnswer(content: string): RagAnswer {
   }
 
   const citations = Array.isArray(parsed.citations)
-    ? parsed.citations.map(parseCitation).filter((citation): citation is Citation => citation !== null)
+    ? parsed.citations
+        .map(parseCitation)
+        .filter((citation): citation is Citation => citation !== null)
     : [];
 
   return {
     answer: parsed.answer,
-    citations
+    citations,
   };
 }
 
-async function retrieveChunks(documentId: string, query: string, topK = 5): Promise<RetrievedChunk[]> {
+export async function retrieveChunks(
+  documentId: string,
+  query: string,
+  topK = 5,
+): Promise<RetrievedChunk[]> {
   const queryEmbedding = await embedText(query);
   const embedding = vectorLiteral(queryEmbedding);
 
@@ -101,33 +108,44 @@ async function retrieveChunks(documentId: string, query: string, topK = 5): Prom
 function buildContext(chunks: RetrievedChunk[]): string {
   return chunks
     .map((chunk, index) => {
-      const pageLabel = chunk.pageNumber ? `Page ${chunk.pageNumber}` : "Page unknown";
+      const pageLabel = chunk.pageNumber
+        ? `Page ${chunk.pageNumber}`
+        : "Page unknown";
       return `Source ${index + 1} (${pageLabel}, chunk ${chunk.chunkIndex}):\n${chunk.content}`;
     })
     .join("\n\n---\n\n");
 }
 
-export async function answerQuestion(documentId: string, question: string): Promise<RagAnswer> {
+export async function answerQuestion(
+  documentId: string,
+  question: string,
+): Promise<RagAnswer> {
   const chunks = await retrieveChunks(documentId, question);
 
   if (chunks.length === 0) {
     return {
-      answer: "I could not find relevant text for that question in this document.",
-      citations: []
+      answer:
+        "I could not find relevant text for that question in this document.",
+      citations: [],
     };
   }
 
   const model = new ChatOpenAI({
     apiKey: process.env.OPENAI_API_KEY,
     model: "gpt-4o",
-    temperature: 0
+    temperature: 0,
   });
 
   const response = await model.invoke([
     new SystemMessage(RAG_SYSTEM_PROMPT),
-    new HumanMessage(`Document context:\n${buildContext(chunks)}\n\nQuestion:\n${question}`)
+    new HumanMessage(
+      `Document context:\n${buildContext(chunks)}\n\nQuestion:\n${question}`,
+    ),
   ]);
 
-  const content = typeof response.content === "string" ? response.content : JSON.stringify(response.content);
+  const content =
+    typeof response.content === "string"
+      ? response.content
+      : JSON.stringify(response.content);
   return parseRagAnswer(content);
 }
